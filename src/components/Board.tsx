@@ -17,8 +17,8 @@ type Props = {
 }
 
 const FILES = 'abcdefgh'
-const pieceSrc = (code: string) =>
-  `${import.meta.env.BASE_URL}pieces/${code[0] === code[0].toLowerCase() ? 'b' : 'w'}${code[1].toUpperCase()}.svg`
+const pieceSrc = (piece: string) =>
+  `${import.meta.env.BASE_URL}pieces/${piece === piece.toLowerCase() ? 'b' : 'w'}${piece.toUpperCase()}.svg`
 
 function squareToXY(sq: string) {
   const file = FILES.indexOf(sq[0])
