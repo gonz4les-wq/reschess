@@ -1,82 +1,175 @@
-import { useEffect, useState } from 'react'
-import Home, { type Progress } from './components/Home'
+import { useEffect, useRef, useState } from 'react'
+import Home from './components/Home'
+import Openings from './components/Openings'
 import Training from './components/Training'
-import { VARIATIONS, variationById } from './data/openings'
-import { ReschAvatar } from './components/Coach'
+import SettingsSheet from './components/Settings'
+import TabBar, { type Tab } from './components/TabBar'
+import { OPENINGS, openingById, randomVariation, variationById } from './data/openings'
+import { loadProgress, saveProgress, type Progress } from './lib/progress'
+import { SettingsProvider } from './lib/settings'
 
-const STORAGE_KEY = 'reschess.progress.v1'
+type Session =
+  | { kind: 'line'; id: string }
+  | { kind: 'all'; openingId: string; index: number }
+  | { kind: 'random'; id: string; nonce: number }
 
-function loadProgress(): Progress {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return {}
-    const parsed = JSON.parse(raw)
-    return typeof parsed === 'object' && parsed ? (parsed as Progress) : {}
-  } catch {
-    return {}
-  }
-}
-
-export default function App() {
+function Shell() {
   const [progress, setProgress] = useState<Progress>(loadProgress)
-  const [activeId, setActiveId] = useState<string | null>(null)
+  const [tab, setTab] = useState<Tab>('training')
+  const [openingId, setOpeningId] = useState<string | null>(null)
+  const [session, setSession] = useState<Session | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const saved = useRef(false)
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(progress))
-    } catch {
-      /* storage blocked — learning still works, progress just won't persist */
+    if (!saved.current) {
+      saved.current = true
+      return
     }
+    saveProgress(progress)
   }, [progress])
 
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'auto' })
-  }, [activeId])
+    window.scrollTo({ top: 0 })
+  }, [session, tab, openingId])
 
-  const active = activeId ? variationById(activeId) : undefined
-  const index = active ? VARIATIONS.findIndex((v) => v.id === active.id) : -1
-  const next = index >= 0 && index < VARIATIONS.length - 1 ? VARIATIONS[index + 1] : null
+  const lines = OPENINGS[0].variations
+  const opening = session?.kind === 'all' ? openingById(session.openingId) : undefined
 
-  function complete(id: string, stars: number) {
-    setProgress((prev) => {
-      const best = Math.max(prev[id]?.stars ?? 0, stars)
-      return { ...prev, [id]: { stars: best } }
+  const active =
+    session === null
+      ? undefined
+      : session.kind === 'all'
+        ? opening?.variations[session.index]
+        : variationById(session.id)
+
+  const index = active ? lines.findIndex((v) => v.id === active.id) : -1
+
+  let subtitle = ''
+  let nextLabel = 'Next line'
+  let hasNext = false
+
+  if (session && active) {
+    if (session.kind === 'line') {
+      subtitle = `Line ${index + 1} of ${lines.length}`
+      hasNext = index < lines.length - 1
+    } else if (session.kind === 'all') {
+      subtitle = `Training ${session.index + 1} / ${opening?.variations.length ?? 0}`
+      hasNext = session.index < (opening?.variations.length ?? 0) - 1
+    } else {
+      subtitle = 'Random line'
+      hasNext = true
+      nextLabel = 'Another random'
+    }
+  }
+
+  function finish(id: string, stars: number) {
+    setProgress((prev) => ({
+      ...prev,
+      lastLineId: id,
+      lessons: {
+        ...prev.lessons,
+        [id]: { stars: Math.max(prev.lessons[id]?.stars ?? 0, stars) },
+      },
+    }))
+  }
+
+  function goNext() {
+    if (!session) return
+    if (session.kind === 'line') {
+      setSession(hasNext ? { kind: 'line', id: lines[index + 1].id } : null)
+    } else if (session.kind === 'all') {
+      setSession(
+        hasNext ? { kind: 'all', openingId: session.openingId, index: session.index + 1 } : null,
+      )
+    } else {
+      setSession({ kind: 'random', id: randomVariation(session.id).id, nonce: Date.now() })
+    }
+  }
+
+  function startTrain(fromId?: string) {
+    const list = openingById(fromId ?? OPENINGS[0].id)?.variations ?? []
+    if (!list.length) return
+    const firstUnfinished = list.findIndex((v) => !(progress.lessons[v.id]?.stars ?? 0))
+    setSession({
+      kind: 'all',
+      openingId: fromId ?? OPENINGS[0].id,
+      index: firstUnfinished === -1 ? 0 : firstUnfinished,
     })
+  }
+
+  function continueLearning() {
+    const nextUp = lines.find((v) => !(progress.lessons[v.id]?.stars ?? 0)) ?? lines[0]
+    setSession({ kind: 'line', id: nextUp.id })
+  }
+
+  if (session && active) {
+    const key = `${session.kind}-${active.id}-${'index' in session ? session.index : ''}-${
+      'nonce' in session ? session.nonce : ''
+    }`
+    return (
+      <div className="app">
+        <Training
+          key={key}
+          variation={active}
+          mode={session.kind === 'line' ? 'learn' : 'test'}
+          variant={session.kind === 'random' ? 'random' : 'line'}
+          subtitle={subtitle}
+          nextLabel={nextLabel}
+          onNext={hasNext ? goNext : null}
+          onExit={() => setSession(null)}
+          onFinish={(stars) => finish(active.id, stars)}
+        />
+      </div>
+    )
   }
 
   return (
     <div className="app">
-      <header className="topbar">
-        <button className="brand" onClick={() => setActiveId(null)} aria-label="reschess home">
-          <span className="mark" aria-hidden="true">
-            ♞
-          </span>
-          <span className="brand-text">
-            reschess
-            <small>english opening trainer</small>
-          </span>
-        </button>
-        {active && (
-          <div className="topbar-coach">
-            <ReschAvatar mood="idle" size={30} />
-            <span>with Resch</span>
-          </div>
+      <div key={tab + (openingId ?? '')} className="tab-page">
+        {tab === 'training' ? (
+          <Home
+            progress={progress}
+            onContinue={continueLearning}
+            onTrain={() => startTrain()}
+            onRandom={() =>
+              setSession({ kind: 'random', id: randomVariation().id, nonce: Date.now() })
+            }
+            onSettings={() => setSettingsOpen(true)}
+          />
+        ) : (
+          <Openings
+            progress={progress}
+            openingId={openingId}
+            onOpen={setOpeningId}
+            onBack={() => setOpeningId(null)}
+            onLearnLine={(id) => setSession({ kind: 'line', id })}
+            onTrain={(id) => startTrain(id)}
+            onPlay={() =>
+              setSession({ kind: 'random', id: randomVariation().id, nonce: Date.now() })
+            }
+            onSettings={() => setSettingsOpen(true)}
+          />
         )}
-      </header>
+      </div>
 
-      {active ? (
-        <Training
-          key={active.id}
-          variation={active}
-          bestStars={progress[active.id]?.stars ?? 0}
-          onComplete={complete}
-          onExit={() => setActiveId(null)}
-          onNext={() => next && setActiveId(next.id)}
-          hasNext={!!next}
-        />
-      ) : (
-        <Home progress={progress} onStart={setActiveId} />
-      )}
+      <TabBar
+        tab={tab}
+        onChange={(t) => {
+          setTab(t)
+          if (t === 'training') setOpeningId(null)
+        }}
+      />
+
+      <SettingsSheet open={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
+  )
+}
+
+export default function App() {
+  return (
+    <SettingsProvider>
+      <Shell />
+    </SettingsProvider>
   )
 }
