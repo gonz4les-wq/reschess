@@ -49,6 +49,7 @@ export default function Training({
   const { settings } = useSettings()
   const moves = variation.moves
   const total = moves.length
+  const userColor = variation.side ?? 'w'
 
   const [phase, setPhase] = useState<Phase>(mode === 'learn' ? 'learn' : 'test')
   const [ply, setPly] = useState(0)
@@ -94,14 +95,17 @@ export default function Training({
     return { from: m.from, to: m.to }
   }, [moves, ply])
 
-  const whiteToMove = position.turn() === 'w'
   const playing = phase === 'learn' || phase === 'test'
+  const onMove = position.turn() === userColor
+  const yourTurn = playing && onMove && ply < total
 
-  /* Black answers by itself, at the chosen pace. */
+  const userDone = userColor === 'w' ? Math.ceil(ply / 2) : Math.floor(ply / 2)
+  const userTotal = userColor === 'w' ? Math.ceil(total / 2) : Math.floor(total / 2)
+
+  /* The opponent answers by itself, at the chosen pace. */
   useEffect(() => {
-    if (!playing) return
-    if (ply >= total) return
-    if (ply % 2 === 0) return
+    if (!playing || ply >= total) return
+    if (onMove) return
     const t = window.setTimeout(() => {
       setPly(ply + 1)
       const note = variation.notes[ply]
@@ -109,16 +113,14 @@ export default function Training({
     }, SPEEDS[settings.speed].reply)
     return () => window.clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, ply, total, phase, settings.speed])
+  }, [playing, ply, total, onMove, settings.speed])
 
   /* Explain the move you are about to play (learn phase only). */
   useEffect(() => {
-    if (phase !== 'learn') return
-    if (ply >= total) return
-    if (ply % 2 === 1) return
+    if (phase !== 'learn' || ply >= total || !onMove) return
     speak(noteFor(ply))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, ply, total])
+  }, [phase, ply, total, onMove])
 
   /* Line finished. */
   useEffect(() => {
@@ -162,7 +164,7 @@ export default function Training({
 
   const arrow: BoardArrow | null = useMemo(() => {
     if (reveal) return { from: reveal.from, to: reveal.to, tone: reveal.tone }
-    if (phase === 'learn' && whiteToMove && ply < total) {
+    if (phase === 'learn' && onMove && ply < total) {
       const m = moveAt(moves, ply)
       return { from: m.from, to: m.to, tone: 'move' }
     }
@@ -170,9 +172,20 @@ export default function Training({
       return { from: lastMove.from, to: lastMove.to, tone: 'last' }
     }
     return null
-  }, [reveal, phase, whiteToMove, ply, total, moves, lastMove])
+  }, [reveal, phase, onMove, ply, total, moves, lastMove])
 
-  const yourTurn = playing && whiteToMove && ply < total
+  /* A tap that lands while the opponent is still moving is remembered, not dropped. */
+  const pendingTap = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!yourTurn) return
+    const sq = pendingTap.current
+    if (!sq) return
+    pendingTap.current = null
+    const piece = position.get(sq as Square)
+    if (piece && piece.color === userColor) setSelected(sq)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [yourTurn, fen])
 
   function restartTest() {
     setPly(0)
@@ -224,19 +237,6 @@ export default function Training({
     }, 1700)
   }
 
-  /* A tap that lands while the opponent is still moving is remembered, not dropped. */
-  const pendingTap = useRef<string | null>(null)
-
-  useEffect(() => {
-    if (!yourTurn) return
-    const sq = pendingTap.current
-    if (!sq) return
-    pendingTap.current = null
-    const piece = position.get(sq as Square)
-    if (piece && piece.color === 'w') setSelected(sq)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [yourTurn, fen])
-
   function handleSquare(sq: string) {
     if (!yourTurn) {
       pendingTap.current = sq
@@ -253,7 +253,7 @@ export default function Training({
       }
     }
     const piece = position.get(sq as Square)
-    setSelected(piece && piece.color === 'w' ? sq : null)
+    setSelected(piece && piece.color === userColor ? sq : null)
   }
 
   function giveHint() {
@@ -294,9 +294,12 @@ export default function Training({
         <div className="bar-title">
           <strong>{variation.name}</strong>
           <span>
-            {subtitle} · {Math.ceil(ply / 2)}/{Math.ceil(total / 2)}
+            {subtitle} · {userDone}/{userTotal}
           </span>
         </div>
+        <span className={userColor === 'w' ? 'side-chip w' : 'side-chip b'}>
+          {userColor === 'w' ? 'White' : 'Black'}
+        </span>
       </header>
 
       <div className="progressbar">
@@ -305,16 +308,18 @@ export default function Training({
 
       <Coach mood={mood} text={msg} />
 
-      <Board
-        fen={fen}
-        selected={selected}
-        targets={targets}
-        lastMove={lastMove}
-        arrow={arrow}
-        checkSquare={checkSquare}
-        wrong={reveal?.tone === 'wrong' ? { from: reveal.from, to: reveal.to } : null}
-        onSquare={handleSquare}
-      />
+      <div className="board-wrap">
+        <Board
+          fen={fen}
+          selected={selected}
+          targets={targets}
+          lastMove={lastMove}
+          arrow={arrow}
+          checkSquare={checkSquare}
+          wrong={reveal?.tone === 'wrong' ? { from: reveal.from, to: reveal.to } : null}
+          onSquare={handleSquare}
+        />
+      </div>
 
       <div className="actions">
         {phase === 'learn' && (
@@ -370,7 +375,6 @@ export default function Training({
           </>
         )}
       </div>
-
     </div>
   )
 }

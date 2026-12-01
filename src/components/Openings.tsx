@@ -14,6 +14,14 @@ type Props = {
   onSettings: () => void
 }
 
+function SideChip({ side }: { side: 'w' | 'b' }) {
+  return (
+    <span className={side === 'w' ? 'side-chip w' : 'side-chip b'}>
+      {side === 'w' ? 'White' : 'Black'}
+    </span>
+  )
+}
+
 export default function Openings({
   progress,
   openingId,
@@ -54,12 +62,15 @@ export default function Openings({
                 <div key={o.id} className="opening-card soon">
                   <span className="opening-badge muted">
                     <img
-                      src={`${import.meta.env.BASE_URL}pieces/staunty/bK.svg`}
+                      src={`${import.meta.env.BASE_URL}pieces/staunty/${o.side === 'w' ? 'wK' : 'bK'}.svg`}
                       alt=""
                       draggable={false}
                     />
                   </span>
-                  <span className="opening-name">{o.name}</span>
+                  <span className="opening-name">
+                    {o.name}
+                    <SideChip side={o.side} />
+                  </span>
                   <span className="opening-blurb">{o.blurb}</span>
                   <span className="opening-next">Coming soon</span>
                 </div>
@@ -70,12 +81,15 @@ export default function Openings({
               <button key={o.id} className="opening-card" onClick={() => onOpen(o.id)}>
                 <span className="opening-badge">
                   <img
-                    src={`${import.meta.env.BASE_URL}pieces/staunty/wK.svg`}
+                    src={`${import.meta.env.BASE_URL}pieces/staunty/${o.side === 'w' ? 'wK' : 'bK'}.svg`}
                     alt=""
                     draggable={false}
                   />
                 </span>
-                <span className="opening-name">{o.name}</span>
+                <span className="opening-name">
+                  {o.name}
+                  <SideChip side={o.side} />
+                </span>
                 <span className="opening-blurb">{o.blurb}</span>
                 <span className="opening-progress">
                   <span className="meter-bar small">
@@ -105,12 +119,24 @@ export default function Openings({
     <div className="page">
       <header className="detail-head">
         <button className="back" onClick={onBack} aria-label="Back to openings">
-          ←
+          <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+            <path
+              d="M14.5 5.5 8 12l6.5 6.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
         </button>
         <div className="bar-title">
           <strong>{opening.name}</strong>
-          <span>{opening.eco}</span>
+          <span>
+            {opening.eco} · you play {opening.side === 'w' ? 'White' : 'Black'}
+          </span>
         </div>
+        <SideChip side={opening.side} />
       </header>
 
       <p className="detail-blurb">{opening.blurb}</p>

@@ -1,3 +1,7 @@
+import { CARO_VARIATIONS } from './caroKann.ts'
+
+export type Side = 'w' | 'b'
+
 export type Variation = {
   id: string
   name: string
@@ -8,6 +12,8 @@ export type Variation = {
   moves: string[]
   /** Coach notes keyed by ply index (0-based). */
   notes: Record<number, string>
+  /** Which side the student plays. Defaults to White. */
+  side?: Side
 }
 
 export const VARIATIONS: Variation[] = [
@@ -373,27 +379,33 @@ export const VARIATIONS: Variation[] = [
 
 export const TOTAL_LINES = VARIATIONS.length
 
-export function variationById(id: string): Variation | undefined {
-  return VARIATIONS.find((v) => v.id === id)
-}
-
 export type Opening = {
   id: string
   name: string
   eco: string
   blurb: string
   variations: Variation[]
+  /** 'b' for defences you play as Black. */
+  side: Side
   comingSoon?: boolean
 }
 
-/** The app is built for many openings; only the English ships for now. */
 export const OPENINGS: Opening[] = [
   {
     id: 'english',
     name: 'English Opening',
     eco: 'A10–A39',
     blurb: '1.c4 — flexible, positional, and hard to punish.',
+    side: 'w',
     variations: VARIATIONS,
+  },
+  {
+    id: 'caro-kann',
+    name: 'Caro-Kann Defence',
+    eco: 'B10–B19',
+    blurb: '1.e4 c6 — the solid reply: …d5 without shutting the bishop in.',
+    side: 'b',
+    variations: CARO_VARIATIONS,
   },
   // Placeholders — the app is a general trainer, these are next up.
   {
@@ -401,6 +413,7 @@ export const OPENINGS: Opening[] = [
     name: 'Italian Game',
     eco: 'C50–C54',
     blurb: '1.e4 e5 2.Nf3 Nc6 3.Bc4 — clean development, quick attacks.',
+    side: 'w',
     variations: [],
     comingSoon: true,
   },
@@ -409,6 +422,7 @@ export const OPENINGS: Opening[] = [
     name: 'Sicilian Defence',
     eco: 'B20–B99',
     blurb: '1.e4 c5 — the sharpest answer to 1.e4.',
+    side: 'b',
     variations: [],
     comingSoon: true,
   },
@@ -417,6 +431,7 @@ export const OPENINGS: Opening[] = [
     name: 'French Defence',
     eco: 'C00–C19',
     blurb: '1.e4 e6 — solid, closed, counter-attacking.',
+    side: 'b',
     variations: [],
     comingSoon: true,
   },
@@ -425,6 +440,7 @@ export const OPENINGS: Opening[] = [
     name: "Queen's Gambit",
     eco: 'D06–D69',
     blurb: '1.d4 d5 2.c4 — classical centre pressure.',
+    side: 'w',
     variations: [],
     comingSoon: true,
   },
@@ -433,6 +449,7 @@ export const OPENINGS: Opening[] = [
     name: 'London System',
     eco: 'D02',
     blurb: '1.d4 followed by Bf4 — easy plans, few lines.',
+    side: 'w',
     variations: [],
     comingSoon: true,
   },
@@ -442,7 +459,25 @@ export function openingById(id: string): Opening | undefined {
   return OPENINGS.find((o) => o.id === id)
 }
 
-export function randomVariation(excludeId?: string): Variation {
-  const pool = excludeId ? VARIATIONS.filter((v) => v.id !== excludeId) : VARIATIONS
-  return pool[Math.floor(Math.random() * pool.length)] ?? VARIATIONS[0]
+export function variationById(id: string): Variation | undefined {
+  for (const o of OPENINGS) {
+    const v = o.variations.find((x) => x.id === id)
+    if (v) return v
+  }
+  return undefined
+}
+
+/** The opening a line belongs to (used for "next line" and numbering). */
+export function openingForVariation(id: string): Opening | undefined {
+  return OPENINGS.find((o) => o.variations.some((v) => v.id === id))
+}
+
+/** Random line, optionally from one opening and never repeating `excludeId`. */
+export function randomVariation(openingId?: string, excludeId?: string): Variation {
+  const source = openingId
+    ? (openingById(openingId)?.variations ?? [])
+    : OPENINGS.flatMap((o) => o.variations)
+  const pool = (source.length ? source : VARIATIONS).filter((v) => v.id !== excludeId)
+  const list = pool.length ? pool : source.length ? source : VARIATIONS
+  return list[Math.floor(Math.random() * list.length)]
 }

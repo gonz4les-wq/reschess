@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { OPENINGS, VARIATIONS } from '../data/openings'
+import { OPENINGS, openingForVariation } from '../data/openings'
 import { HOME_GREETINGS, pick } from '../data/coachLines'
 import { CoachAvatar } from './Resch'
 import GearIcon from './GearIcon'
@@ -20,10 +20,11 @@ export default function Home({
   onSettings: () => void
 }) {
   const greeting = useMemo(() => pick(HOME_GREETINGS), [])
-  const lines = OPENINGS[0].variations
+  const lines = OPENINGS.flatMap((o) => o.variations)
   const learned = lines.filter((v) => starsFor(progress, v.id) > 0).length
   const nextUp = lines.find((v) => !starsFor(progress, v.id)) ?? lines[0]
-  const nextIndex = lines.findIndex((v) => v.id === nextUp.id) + 1
+  const owner = openingForVariation(nextUp.id)
+  const nextIndex = (owner?.variations.findIndex((v) => v.id === nextUp.id) ?? 0) + 1
 
   return (
     <div className="page">
@@ -53,7 +54,7 @@ export default function Home({
         <span className="continue-kicker">Continue</span>
         <span className="continue-title">{nextUp.name}</span>
         <span className="continue-sub">
-          Line {nextIndex} of {VARIATIONS.length}
+          {owner?.name} · line {nextIndex} of {owner?.variations.length ?? 0}
         </span>
         <span className="continue-go" aria-hidden="true">
           →
@@ -71,10 +72,11 @@ export default function Home({
 
       <div className="meter">
         <div className="meter-bar">
-          <div style={{ width: `${(learned / VARIATIONS.length) * 100}%` }} />
+          <div style={{ width: `${(learned / lines.length) * 100}%` }} />
         </div>
         <p>
-          {learned} of {VARIATIONS.length} English lines mastered
+          {learned} of {lines.length} lines mastered · {OPENINGS.filter((o) => !o.comingSoon).length}{' '}
+          openings
         </p>
       </div>
     </div>

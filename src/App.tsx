@@ -4,14 +4,19 @@ import Openings from './components/Openings'
 import Training from './components/Training'
 import SettingsSheet from './components/Settings'
 import TabBar, { type Tab } from './components/TabBar'
-import { OPENINGS, openingById, randomVariation, variationById } from './data/openings'
+import {
+  OPENINGS,
+  openingById,
+  openingForVariation,
+  randomVariation,
+  variationById,
+} from './data/openings'
 import { loadProgress, saveProgress, type Progress } from './lib/progress'
 import { SettingsProvider } from './lib/settings'
 
 type Session =
   | { kind: 'line'; id: string }
-  | { kind: 'all'; openingId: string; index: number }
-  | { kind: 'random'; id: string; nonce: number }
+  | { kind: 'random'; id: string; openingId: string; nonce: number }
 
 function Shell() {
   const [progress, setProgress] = useState<Progress>(loadProgress)
@@ -33,15 +38,15 @@ function Shell() {
     window.scrollTo({ top: 0 })
   }, [session, tab, openingId])
 
-  const lines = OPENINGS[0].variations
-  const opening = session?.kind === 'all' ? openingById(session.openingId) : undefined
+  const opening =
+    session?.kind === 'random'
+      ? openingById(session.openingId)
+      : session?.kind === 'line'
+        ? openingForVariation(session.id)
+        : undefined
+  const lines = opening?.variations ?? OPENINGS[0].variations
 
-  const active =
-    session === null
-      ? undefined
-      : session.kind === 'all'
-        ? opening?.variations[session.index]
-        : variationById(session.id)
+  const active = session ? variationById(session.id) : undefined
 
   const index = active ? lines.findIndex((v) => v.id === active.id) : -1
 
@@ -53,9 +58,6 @@ function Shell() {
     if (session.kind === 'line') {
       subtitle = `Line ${index + 1} of ${lines.length}`
       hasNext = index < lines.length - 1
-    } else if (session.kind === 'all') {
-      subtitle = `Training ${session.index + 1} / ${opening?.variations.length ?? 0}`
-      hasNext = session.index < (opening?.variations.length ?? 0) - 1
     } else {
       subtitle = 'Random line'
       hasNext = true
@@ -78,28 +80,28 @@ function Shell() {
     if (!session) return
     if (session.kind === 'line') {
       setSession(hasNext ? { kind: 'line', id: lines[index + 1].id } : null)
-    } else if (session.kind === 'all') {
-      setSession(
-        hasNext ? { kind: 'all', openingId: session.openingId, index: session.index + 1 } : null,
-      )
     } else {
-      setSession({ kind: 'random', id: randomVariation(session.id).id, nonce: Date.now() })
+      setSession({
+        kind: 'random',
+        id: randomVariation(session.openingId, session.id).id,
+        openingId: session.openingId,
+        nonce: Date.now(),
+      })
     }
   }
 
+  /** Train = resume at the first line you have not mastered, coach first. */
   function startTrain(fromId?: string) {
     const list = openingById(fromId ?? OPENINGS[0].id)?.variations ?? []
     if (!list.length) return
     const firstUnfinished = list.findIndex((v) => !(progress.lessons[v.id]?.stars ?? 0))
-    setSession({
-      kind: 'all',
-      openingId: fromId ?? OPENINGS[0].id,
-      index: firstUnfinished === -1 ? 0 : firstUnfinished,
-    })
+    const line = list[firstUnfinished === -1 ? 0 : firstUnfinished]
+    setSession({ kind: 'line', id: line.id })
   }
 
   function continueLearning() {
-    const nextUp = lines.find((v) => !(progress.lessons[v.id]?.stars ?? 0)) ?? lines[0]
+    const all = OPENINGS.flatMap((o) => o.variations)
+    const nextUp = all.find((v) => !(progress.lessons[v.id]?.stars ?? 0)) ?? all[0]
     setSession({ kind: 'line', id: nextUp.id })
   }
 
@@ -132,9 +134,15 @@ function Shell() {
             progress={progress}
             onContinue={continueLearning}
             onTrain={() => startTrain()}
-            onRandom={() =>
-              setSession({ kind: 'random', id: randomVariation().id, nonce: Date.now() })
-            }
+            onRandom={() => {
+              const v = randomVariation()
+              setSession({
+                kind: 'random',
+                id: v.id,
+                openingId: openingForVariation(v.id)?.id ?? OPENINGS[0].id,
+                nonce: Date.now(),
+              })
+            }}
             onSettings={() => setSettingsOpen(true)}
           />
         ) : (
@@ -145,8 +153,13 @@ function Shell() {
             onBack={() => setOpeningId(null)}
             onLearnLine={(id) => setSession({ kind: 'line', id })}
             onTrain={(id) => startTrain(id)}
-            onPlay={() =>
-              setSession({ kind: 'random', id: randomVariation().id, nonce: Date.now() })
+            onPlay={(id) =>
+              setSession({
+                kind: 'random',
+                id: randomVariation(id).id,
+                openingId: id,
+                nonce: Date.now(),
+              })
             }
             onSettings={() => setSettingsOpen(true)}
           />
